@@ -1,0 +1,7 @@
+{
+  "records": 5310,
+  "trainWeeks": 301,
+  "testWeeks": 51,
+  "mae": 3.62,
+  "baseline": 4
+}

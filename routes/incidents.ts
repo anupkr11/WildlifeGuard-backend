@@ -5,6 +5,8 @@ import { authorize, login, logout, events, changes } from "./access.js";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import Incident, { categories } from "../models/Incident.js";
+import { enhance } from "./outlook.js";
+import benchmark from "./benchmark.json" with {type:"json"};
 import { forecast } from "./forecast.js";
 
 const router = express.Router();
@@ -12,12 +14,14 @@ const limit = (count:number) => rateLimit({ windowMs: 60000, limit: count });
 const hash = (s:string) => createHash("sha256").update(s).digest();
 const day = 86400000;
 
+router.get("/benchmark",(_,res)=>{res.json(benchmark)});
 router.get("/risk", limit(60), async (_,res) => {
+  const now=Date.now();
   const rows = await Incident.find({
     status: {$in:["Verified","Resolved"]}, category:categories[0],
-    observedAt: {$gt:new Date(Date.now()-84*day)}, duplicateOf:null
+    observedAt: {$gt:new Date(now-365*day)}, duplicateOf:null
   }).select("observedAt location").lean();
-  res.json(forecast(rows));
+  res.json(await enhance(forecast(rows,now),rows,now));
 });
 
 export function similar(a:string,b:string) {

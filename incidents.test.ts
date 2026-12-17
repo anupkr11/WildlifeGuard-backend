@@ -1,4 +1,5 @@
 import { provision } from "./routes/access.js";
+import {compare} from "./routes/outlook.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -7,6 +8,15 @@ import sharp from "sharp";
 import app from "./app.js";
 import Incident, {categories} from "./models/Incident.js";
 import { forecast } from "./routes/forecast.js";
+
+test("weather model uses prior observations and compares against rolling baseline",()=>{
+  const weather=Array.from({length:51},(_,i)=>({temperature:(i*17)%23,rain:4}));
+  const counts=Array.from({length:52},(_,i)=>i<2?0:weather[i-2].temperature);
+  const result=compare(counts,weather,Date.UTC(2026,0,1));
+  assert.ok(result.mae<result.baseline);
+  assert.equal(result.weather,weather[50]);
+  assert.ok(Number.isFinite(result.estimate));
+});
 
 test("sparse areas are suppressed, recent reports have double weight",()=>{
   const now = Date.now();

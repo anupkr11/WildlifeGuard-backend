@@ -7,7 +7,10 @@
   "scripts": {
     "start": "tsx index.ts",
     "dev": "tsx watch index.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "node --import tsx --test incidents.test.ts",
+    "benchmark": "tsx train.ts",
+    "staff": "tsx staff.ts"
   },
   "keywords": [],
   "author": "",
