@@ -13,6 +13,8 @@ const schema = new mongoose.Schema({
   fingerprint: String,
   digest: String,
   labels: [String],
+  flags: [String],
+  audit: [{actor:String,status:String,at:Date}],
   duplicateOf: mongoose.Schema.Types.ObjectId,
   status: { type: String, default: "Pending", enum: ["Pending","Verified","Resolved","Rejected"] }
 }, { timestamps: true });

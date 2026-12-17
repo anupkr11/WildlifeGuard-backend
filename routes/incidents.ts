@@ -1,6 +1,8 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { triage } from "./triage.js";
+import { authorize, login, logout, events, changes } from "./access.js";
+import { createHash } from "node:crypto";
 import sharp from "sharp";
 import Incident, { categories } from "../models/Incident.js";
 import { forecast } from "./forecast.js";
@@ -60,7 +62,8 @@ router.post("/", limit(10), express.json({limit:"2mb"}), async (req,res) => {
   const hints = photo && Array.isArray(labels) ? labels.filter(x=>typeof x==="string" && /^[a-z ]+ \d{1,3}%$/.test(x)).slice(0,6) : [];
   try {
     await Incident.create({category,notes:notes.trim(),observedAt:new Date(time),location,photo:image,
-      fingerprint,digest,duplicateOf,labels:hints});
+      fingerprint,digest,duplicateOf,labels:hints,flags:triage(notes)});
+    changes.emit("report");
   } catch (e) {
     if ((e as {code?:number}).code !== 11000) throw e;
     // Same response prevents probing whether a private photograph is on file.
@@ -68,14 +71,10 @@ router.post("/", limit(10), express.json({limit:"2mb"}), async (req,res) => {
   res.status(202).json({received:true});
 });
 
-router.use("/review", limit(90), (req,res,next)=>{
-  const secret = process.env.REVIEW_TOKEN;
-  if (!secret || secret.length<32 || !timingSafeEqual(hash(req.get("authorization")||""), hash("Bearer "+secret))) {
-    res.sendStatus(401); return;
-  }
-  res.set("Cache-Control","no-store");
-  next();
-});
+router.post("/login",limit(8),express.json({limit:"2kb"}),login);
+router.use("/review",limit(90),authorize);
+router.delete("/review/session",logout);
+router.get("/review/events",events);
 router.get("/review",async(req,res)=>{
   const status = String(req.query.status);
   if (!["Pending","Verified","Rejected","Resolved"].includes(status)) {res.sendStatus(400);return;}
@@ -88,9 +87,11 @@ router.patch("/review/:id",express.json(),async(req,res)=>{
   if(!/^[0-9a-f]{24}$/.test(req.params.id) || !["Verified","Rejected","Resolved"].includes(status)){
     res.sendStatus(400);return;
   }
+  if(status==="Resolved" && res.locals.staff.role!=="admin"){res.sendStatus(403);return}
   // Verifying a flagged report explicitly confirms it as a separate incident.
   const row = await Incident.findOneAndUpdate({_id:req.params.id,status:status==="Resolved"?"Verified":"Pending"},
-    {$set:{status},...(status==="Verified"?{$unset:{duplicateOf:1}}:{})});
+    {$set:{status},$push:{audit:{actor:res.locals.staff.name,status,at:new Date()}},...(status==="Verified"?{$unset:{duplicateOf:1}}:{})});
+  if(row)changes.emit("report");
   res.sendStatus(row?204:409);
 });
 router.use(((err,req,res,next)=>{

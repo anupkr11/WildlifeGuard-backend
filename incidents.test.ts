@@ -1,3 +1,4 @@
+import { provision } from "./routes/access.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -20,14 +21,25 @@ test("private evidence, duplicate handling, review transitions and public aggreg
   await mongoose.connect("mongodb://127.0.0.1:27017/"+db,{serverSelectionTimeoutMS:3000});
   t.after(async()=>{if(mongoose.connection.name===db)await mongoose.connection.dropDatabase();await mongoose.disconnect()});
   await Incident.init();
-  process.env.REVIEW_TOKEN=randomUUID();
+  const password=randomUUID();
+  await provision("manager",password,"admin");
+  await provision("ranger",password,"reviewer");
   const server=app.listen(0,"127.0.0.1");
   t.after(()=>{server.close()});
   await new Promise(resolve=>server.once("listening",()=>resolve(true)));
   const url="http://127.0.0.1:"+(server.address() as {port:number}).port+"/incidents";
-  const auth={Authorization:"Bearer "+process.env.REVIEW_TOKEN,"Content-Type":"application/json"};
+  const login=async(name:string)=>{
+    const result=await fetch(url+"/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,password})});
+    assert.equal(result.status,200);
+    return {Authorization:"Bearer "+(await result.json()).token,"Content-Type":"application/json"};
+  };
+  const auth=await login("manager");
+  const ranger=await login("ranger");
+  const stream=await fetch(url+"/review/events",{headers:ranger});
+  const reader=stream.body!.getReader();
+  await reader.read();
   const post=(body:object)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const report={category:categories[0],observedAt:new Date(),lat:29.522,lng:79.311,notes:"private evidence"};
+  const report={category:categories[0],observedAt:new Date(),lat:29.522,lng:79.311,notes:"private evidence of snare"};
   const photo=async(background:string)=>"data:image/jpeg;base64,"+(await sharp({create:{width:50,height:40,channels:3,background}}).jpeg().toBuffer()).toString("base64");
   assert.equal((await post({...report,lat:95})).status,400);
   assert.equal((await post({...report,photo:"data:image/jpeg;base64,bad"})).status,400);
@@ -35,10 +47,16 @@ test("private evidence, duplicate handling, review transitions and public aggreg
   for(const body of [first,first,{...report,photo:await photo("blue")},report,report]){
     assert.equal((await post(body)).status,202);
   }
+  assert.match(new TextDecoder().decode((await reader.read()).value),/refresh/);
+  await reader.cancel();
   const queue=url+"/review?status=Pending";
   assert.equal((await fetch(queue)).status,401);
   const {items}=await (await fetch(queue,{headers:auth})).json();
   assert.equal(items.length,4);
+  assert.match(items[0].flags[0],/hunting/);
+  assert.equal((await fetch(url+"/review/"+items[0]._id,{method:"PATCH",headers:ranger,body:JSON.stringify({status:"Resolved"})})).status,403);
+  await fetch(url+"/review/session",{method:"DELETE",headers:ranger});
+  assert.equal((await fetch(queue,{headers:ranger})).status,401);
   assert.equal(items.filter(i=>i.duplicateOf).length,1);
   assert.deepEqual(await (await fetch(url+"/risk")).json(),[]);
   for(const row of items){
