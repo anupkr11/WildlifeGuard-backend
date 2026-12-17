@@ -1,7 +1,7 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { triage } from "./triage.js";
-import { authorize, login, logout, events, changes } from "./access.js";
+import { authorize, login, logout, events, changes, staffed } from "./access.js";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import Incident, { categories } from "../models/Incident.js";
@@ -41,6 +41,9 @@ router.post("/", limit(10), express.json({limit:"2mb"}), async (req,res) => {
     res.status(400).json({error:"Check the coordinates, observation date (past year) and description."}); return;
   }
 
+  if(!await staffed()){
+    res.status(503).json({error:"Reporting is paused until a review administrator is configured."});return;
+  }
   const location = {type:"Point",coordinates:[lng,lat]};
   let image:string, fingerprint:string, digest:string;
   let duplicateOf;

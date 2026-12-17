@@ -23,6 +23,10 @@ export async function provision(name:string,password:string,role:string) {
   await Session.deleteMany({name});
 }
 
+export async function staffed(){
+  return Boolean(await Staff.exists({role:"admin"}));
+}
+
 export const login:RequestHandler=async(req,res)=>{
   const {name,password}=req.body??{};
   if(typeof name!=="string"||typeof password!=="string"||password.length>128){res.sendStatus(400);return}

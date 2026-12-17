@@ -32,7 +32,7 @@ test("private evidence, duplicate handling, review transitions and public aggreg
   t.after(async()=>{if(mongoose.connection.name===db)await mongoose.connection.dropDatabase();await mongoose.disconnect()});
   await Incident.init();
   const password=randomUUID();
-  await provision("manager",password,"admin");
+
   await provision("ranger",password,"reviewer");
   const server=app.listen(0,"127.0.0.1");
   t.after(()=>{server.close()});
@@ -43,6 +43,9 @@ test("private evidence, duplicate handling, review transitions and public aggreg
     assert.equal(result.status,200);
     return {Authorization:"Bearer "+(await result.json()).token,"Content-Type":"application/json"};
   };
+  const pending=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lat:20,lng:40,notes:"test report",category:categories[0],observedAt:new Date()})});
+  assert.equal(pending.status,503);
+  await provision("manager",password,"admin");
   const auth=await login("manager");
   const ranger=await login("ranger");
   const stream=await fetch(url+"/review/events",{headers:ranger});
